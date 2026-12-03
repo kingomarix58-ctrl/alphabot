@@ -43,6 +43,7 @@ const pino = require("pino")
 const readline = require("readline")
 const { parsePhoneNumber } = require("libphonenumber-js")
 const { PHONENUMBER_MCC } = require('@whiskeysockets/baileys/lib/Utils/generics')
+const { normalizePairingNumber, maskNumber } = require('./lib/pairingNumber')
 const { rmSync, existsSync } = require('fs')
 const { join } = require('path')
 
@@ -221,19 +222,26 @@ async function startXeonBotInc() {
         if (useMobile) throw new Error('Cannot use pairing code with mobile api')
 
         let phoneNumber
+        let numberSource = 'typed at the prompt'
         if (!!global.phoneNumber) {
             phoneNumber = global.phoneNumber
+            numberSource = process.env.PAIRING_NUMBER ? 'PAIRING_NUMBER'
+                : process.env.OWNER_NUMBER ? 'OWNER_NUMBER (PAIRING_NUMBER is empty)'
+                : 'the default in settings.js'
         } else {
             phoneNumber = await question(chalk.bgBlack(chalk.greenBright(`Please type your WhatsApp number 😍\nFormat: 6281376552730 (without + or spaces) : `)))
         }
 
-        // Clean the phone number - remove any non-digit characters
-        phoneNumber = phoneNumber.replace(/[^0-9]/g, '')
+        // Clean + normalise the number (digits only; also fixes 0703..., 2340703... and 00234... mistakes)
+        const norm = normalizePairingNumber(phoneNumber, process.env.DEFAULT_COUNTRY_CODE)
+        phoneNumber = norm.digits
+        if (norm.changed) console.log(chalk.yellow(`ℹ️ ${numberSource} was not in international format - using ${maskNumber(phoneNumber)} instead.`))
 
         // Validate the phone number using awesome-phonenumber
         const pn = require('awesome-phonenumber');
         if (!pn('+' + phoneNumber).isValid()) {
             console.log(chalk.red('Invalid phone number. Please enter your full international number (e.g., 15551234567 for US, 447911123456 for UK, etc.) without + or spaces.'));
+            console.log(chalk.red(`Received from ${numberSource}: ${phoneNumber.length} digits${phoneNumber ? ` starting "${phoneNumber.slice(0, 4)}"` : ''}, from a ${norm.rawLength}-character value. Fix that variable in the Render dashboard (Environment), e.g. 2347034777523.`))
             process.exit(1);
         }
 
